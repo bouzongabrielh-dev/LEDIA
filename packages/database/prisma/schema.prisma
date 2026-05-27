@@ -1,0 +1,428 @@
+// LeIA — Prisma schema
+// Traducción 1:1 del schema SQL del handoff técnico (sección 3).
+// Convención: PascalCase para modelos en Prisma, snake_case en DB via @@map.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────────────────────────────────────
+// Auth & workspace
+// ───────────────────────────────────────────────────────────
+
+model Workspace {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  subdomain String?  @unique
+  plan      Plan     @default(FREE)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  users         User[]
+  missions      Mission[]
+  companies     Company[]
+  leads         Lead[]
+  activities    Activity[]
+  integrations  Integration[]
+  aiActions     AiAction[]
+
+  @@map("workspaces")
+}
+
+enum Plan {
+  FREE   @map("free")
+  GROWTH @map("growth")
+  SCALE  @map("scale")
+
+  @@map("plan")
+}
+
+model User {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  email       String   @unique
+  name        String?
+  // Auth.js password (hashed) — opcional, también soportamos OAuth
+  passwordHash String? @map("password_hash")
+  role        UserRole @default(MEMBER)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id])
+  assignedLeads  Lead[]
+  tasksAssigned  Task[]
+  calendarEvents CalendarEvent[]
+
+  // Auth.js adapter relations
+  accounts Account[]
+  sessions Session[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN  @map("admin")
+  MEMBER @map("member")
+  VIEWER @map("viewer")
+
+  @@map("user_role")
+}
+
+// Auth.js (NextAuth) adapter models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime @db.Timestamptz()
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ───────────────────────────────────────────────────────────
+// Missions / ICP
+// ───────────────────────────────────────────────────────────
+
+model Mission {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  name        String?
+  /// { product, problem, industry, size, geo, decider }
+  icp         Json
+  /// Array of search queries
+  searchPlan  Json?         @map("search_plan")
+  /// Lifecycle automation config
+  playbook    Json?
+  status      MissionStatus @default(DRAFT)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  leads     Lead[]
+
+  @@map("missions")
+}
+
+enum MissionStatus {
+  DRAFT  @map("draft")
+  ACTIVE @map("active")
+  PAUSED @map("paused")
+
+  @@map("mission_status")
+}
+
+// ───────────────────────────────────────────────────────────
+// Companies
+// ───────────────────────────────────────────────────────────
+
+model Company {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  name            String
+  domain          String?
+  industry        String?
+  size            String?
+  country         String?
+  city            String?
+  /// Spanish NIF/CIF
+  cif             String?
+  /// Raw BORME data
+  bormeData       Json?     @map("borme_data")
+  /// Merged from all sources
+  enrichment      Json?
+  /// Which sources contributed (e.g. ['borme', 'opencorporates'])
+  sourceIds       String[]  @map("source_ids")
+  lastEnrichedAt  DateTime? @map("last_enriched_at") @db.Timestamptz()
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  leads     Lead[]
+  signals   Signal[]
+
+  @@map("companies")
+}
+
+// ───────────────────────────────────────────────────────────
+// Leads
+// ───────────────────────────────────────────────────────────
+
+model Lead {
+  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String     @map("workspace_id") @db.Uuid
+  missionId       String?    @map("mission_id") @db.Uuid
+  companyId       String?    @map("company_id") @db.Uuid
+  fullName        String     @map("full_name")
+  title           String?
+  email           String?
+  emailVerified   Boolean    @default(false) @map("email_verified")
+  phone           String?
+  linkedin        String?
+  stage           LeadStage  @default(DISCOVERED)
+  /// 0..100
+  score           Int?
+  scoreBreakdown  Json?      @map("score_breakdown")
+  valueEstimated  Decimal?   @map("value_estimated") @db.Decimal(12, 2)
+  assignedToId    String?    @map("assigned_to") @db.Uuid
+  tags            String[]
+  source          String?
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz()
+  lastActivityAt  DateTime?  @map("last_activity_at") @db.Timestamptz()
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id])
+  mission        Mission?        @relation(fields: [missionId], references: [id])
+  company        Company?        @relation(fields: [companyId], references: [id])
+  assignedTo     User?           @relation(fields: [assignedToId], references: [id])
+  activities     Activity[]
+  emailThreads   EmailThread[]
+  calendarEvents CalendarEvent[]
+  tasks          Task[]
+  aiActions      AiAction[]
+
+  @@index([workspaceId, stage], name: "idx_leads_workspace_stage")
+  @@index([workspaceId, score(sort: Desc)], name: "idx_leads_score")
+  @@map("leads")
+}
+
+enum LeadStage {
+  DISCOVERED @map("discovered")
+  QUALIFIED  @map("qualified")
+  CONTACTED  @map("contacted")
+  MEETING    @map("meeting")
+  PROPOSAL   @map("proposal")
+  WON        @map("won")
+  LOST       @map("lost")
+
+  @@map("lead_stage")
+}
+
+// ───────────────────────────────────────────────────────────
+// Signals (intent triggers)
+// ───────────────────────────────────────────────────────────
+
+model Signal {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId   String     @map("company_id") @db.Uuid
+  type        SignalType
+  /// borme | crunchbase | news | linkedin
+  source      String
+  title       String
+  description String?
+  url         String?
+  rawData     Json?      @map("raw_data")
+  detectedAt  DateTime?  @map("detected_at") @db.Timestamptz()
+  verified    Boolean    @default(false)
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, detectedAt(sort: Desc)], name: "idx_signals_company_detected")
+  @@map("signals")
+}
+
+enum SignalType {
+  FUNDING     @map("funding")
+  HIRE        @map("hire")
+  NEWS        @map("news")
+  BORME_ACT   @map("borme_act")
+  TECH_CHANGE @map("tech_change")
+  OPEN_ROLE   @map("open_role")
+
+  @@map("signal_type")
+}
+
+// ───────────────────────────────────────────────────────────
+// Activity timeline
+// ───────────────────────────────────────────────────────────
+
+model Activity {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leadId      String       @map("lead_id") @db.Uuid
+  workspaceId String       @map("workspace_id") @db.Uuid
+  type        ActivityType
+  /// user_id or 'leia_ai'
+  actor       String?
+  title       String
+  body        String?
+  metadata    Json?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+
+  lead      Lead      @relation(fields: [leadId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([leadId, createdAt(sort: Desc)], name: "idx_activities_lead_created")
+  @@map("activities")
+}
+
+enum ActivityType {
+  EMAIL_SENT    @map("email_sent")
+  EMAIL_OPENED  @map("email_opened")
+  CALL          @map("call")
+  MEETING       @map("meeting")
+  NOTE          @map("note")
+  AI_ACTION     @map("ai_action")
+  STAGE_CHANGE  @map("stage_change")
+
+  @@map("activity_type")
+}
+
+// ───────────────────────────────────────────────────────────
+// Email (Gmail/Outlook sync)
+// ───────────────────────────────────────────────────────────
+
+model EmailThread {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leadId           String    @map("lead_id") @db.Uuid
+  externalThreadId String?   @map("external_thread_id")
+  subject          String?
+  participants     String[]
+  lastMessageAt    DateTime? @map("last_message_at") @db.Timestamptz()
+  aiSummary        String?   @map("ai_summary")
+
+  lead     Lead           @relation(fields: [leadId], references: [id])
+  messages EmailMessage[]
+
+  @@map("email_threads")
+}
+
+model EmailMessage {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  threadId  String           @map("thread_id") @db.Uuid
+  direction EmailDirection
+  fromEmail String?          @map("from_email")
+  toEmail   String?          @map("to_email")
+  subject   String?
+  bodyHtml  String?          @map("body_html")
+  bodyText  String?          @map("body_text")
+  sentAt    DateTime?        @map("sent_at") @db.Timestamptz()
+  openedAt  DateTime?        @map("opened_at") @db.Timestamptz()
+  clickedAt DateTime?        @map("clicked_at") @db.Timestamptz()
+  replied   Boolean          @default(false)
+
+  thread EmailThread @relation(fields: [threadId], references: [id])
+
+  @@map("email_messages")
+}
+
+enum EmailDirection {
+  OUTBOUND @map("outbound")
+  INBOUND  @map("inbound")
+
+  @@map("email_direction")
+}
+
+// ───────────────────────────────────────────────────────────
+// Calendar
+// ───────────────────────────────────────────────────────────
+
+model CalendarEvent {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leadId          String?  @map("lead_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  externalEventId String?  @map("external_event_id")
+  title           String?
+  startsAt        DateTime @map("starts_at") @db.Timestamptz()
+  endsAt          DateTime @map("ends_at") @db.Timestamptz()
+  attendees       String[]
+  meetingLink     String?  @map("meeting_link")
+  aiBriefing      String?  @map("ai_briefing")
+  aiSummary       String?  @map("ai_summary")
+
+  lead Lead? @relation(fields: [leadId], references: [id])
+  user User  @relation(fields: [userId], references: [id])
+
+  @@map("calendar_events")
+}
+
+// ───────────────────────────────────────────────────────────
+// Integrations (OAuth, encrypted credentials)
+// ───────────────────────────────────────────────────────────
+
+model Integration {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId          String   @map("workspace_id") @db.Uuid
+  /// gmail | outlook | gcal | hubspot | hunter | apollo | etc.
+  provider             String
+  /// AES-256-GCM encrypted JSON blob
+  credentialsEncrypted String   @map("credentials_encrypted")
+  scopes               String[]
+  connectedAt          DateTime @default(now()) @map("connected_at") @db.Timestamptz()
+  lastSyncAt           DateTime? @map("last_sync_at") @db.Timestamptz()
+  status               String   @default("active")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@map("integrations")
+}
+
+// ───────────────────────────────────────────────────────────
+// Tasks
+// ───────────────────────────────────────────────────────────
+
+model Task {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  leadId       String?   @map("lead_id") @db.Uuid
+  assignedToId String?   @map("assigned_to") @db.Uuid
+  title        String
+  dueAt        DateTime? @map("due_at") @db.Timestamptz()
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz()
+  aiGenerated  Boolean   @default(false) @map("ai_generated")
+
+  lead       Lead? @relation(fields: [leadId], references: [id])
+  assignedTo User? @relation(fields: [assignedToId], references: [id])
+
+  @@map("tasks")
+}
+
+// ───────────────────────────────────────────────────────────
+// AI audit log (GDPR + cost tracking)
+// ───────────────────────────────────────────────────────────
+
+model AiAction {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  leadId       String?  @map("lead_id") @db.Uuid
+  /// summary | email_draft | scoring | enrichment | next_step
+  actionType   String   @map("action_type")
+  /// e.g. claude-haiku-4-5-20251001
+  model        String?
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  costCents    Int?     @map("cost_cents")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  lead      Lead?     @relation(fields: [leadId], references: [id])
+
+  @@map("ai_actions")
+}

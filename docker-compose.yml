@@ -1,0 +1,40 @@
+# LeIA — entorno local de dev
+# Levanta Postgres 16 y Redis 7. Volúmenes nombrados para persistir.
+# Uso: docker compose up -d
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: leia-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: leia
+      POSTGRES_PASSWORD: leia
+      POSTGRES_DB: leia
+    ports:
+      - '5432:5432'
+    volumes:
+      - leia-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U leia -d leia']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: leia-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - leia-redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  leia-pgdata:
+  leia-redisdata:

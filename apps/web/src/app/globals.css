@@ -1,0 +1,122 @@
+/*
+ * LeIA — globals.css
+ * Sprint 0: variables clave del prototipo + reset.
+ * En Sprint 1 portamos styles.css completo desde el prototipo.
+ */
+
+:root {
+  /* Acento (default indigo del prototipo) */
+  --accent: #6366f1;
+  --accent-strong: #818cf8;
+  --accent-soft: rgba(99, 102, 241, 0.14);
+  --cyan: #22d3ee;
+
+  /* Fondo */
+  --bg: #0a0e1a;
+  --bg-elev: #0f1424;
+  --bg-card: #151b30;
+  --border: rgba(255, 255, 255, 0.06);
+
+  /* Texto */
+  --text: #e6e9f2;
+  --text-muted: #aab3cf;
+  --text-dim: #6b7591;
+
+  /* Estado */
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --err: #ef4444;
+
+  /* Tipografía */
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* Utilities mínimos para Sprint 0 — Sprint 1 reemplaza por el sistema del prototipo */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  transition: opacity 0.15s;
+}
+.btn:hover {
+  opacity: 0.9;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px;
+}
+
+.input {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 14px;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+.dim {
+  color: var(--text-dim);
+}
+.error {
+  color: var(--err);
+}

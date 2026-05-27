@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '20.18.0'
+  PNPM_VERSION: '9.12.0'
+
+jobs:
+  verify:
+    name: Lint · Typecheck · Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: leia
+          POSTGRES_PASSWORD: leia
+          POSTGRES_DB: leia
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U leia"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://leia:leia@localhost:5432/leia?schema=public
+      JWT_SECRET: test-secret-not-for-production-32bytes
+      AUTH_SECRET: test-secret-not-for-production-32bytes
+      KMS_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Apply DB migrations
+        run: pnpm --filter @leia/database prisma migrate deploy
+        continue-on-error: true # Solo aplica una vez existan migraciones
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+        continue-on-error: true # Hasta que configuremos ESLint en todos los paquetes
+
+      - name: Build
+        run: pnpm build
